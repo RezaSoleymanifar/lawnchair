@@ -295,6 +295,8 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
      * inside a widget for a moment opened widget editing.
      */
     private void trackLongPress(MotionEvent ev) {
+        // Reza (Dec 4): hold-to-edit on widgets is off entirely; he edits widgets by asking Claude.
+        if (true) return;
         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
             mDownX = ev.getX();
             mDownY = ev.getY();
