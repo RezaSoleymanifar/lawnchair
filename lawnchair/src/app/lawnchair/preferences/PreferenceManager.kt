@@ -70,7 +70,7 @@ class PreferenceManager @Inject constructor(
         Unit
     }
 
-    val iconPackPackage = StringPref("pref_iconPackPackage", "", reloadIcons)
+    val iconPackPackage = StringPref("pref_iconPackPackage", "app.lawnchair.lawnicons", reloadIcons)
     val themedIconPackPackage = StringPref("pref_themedIconPackPackage", "", reloadIcons)
     val allowRotation = BoolPref("pref_allowRotation", false)
 
