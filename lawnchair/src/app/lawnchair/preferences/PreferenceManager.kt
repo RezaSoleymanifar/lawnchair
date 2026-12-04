@@ -70,8 +70,8 @@ class PreferenceManager @Inject constructor(
         Unit
     }
 
-    val iconPackPackage = StringPref("pref_iconPackPackage", "app.lawnchair.lawnicons", reloadIcons)
-    val themedIconPackPackage = StringPref("pref_themedIconPackPackage", "", reloadIcons)
+    val iconPackPackage = StringPref("pref_iconPackPackage", "", reloadIcons)
+    val themedIconPackPackage = StringPref("pref_themedIconPackPackage", "app.lawnchair.lawnicons", reloadIcons)
     val allowRotation = BoolPref("pref_allowRotation", false)
 
     /** Enables motion-driven interactions that use the device's motion sensors. */
