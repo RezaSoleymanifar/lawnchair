@@ -1206,9 +1206,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         // Reset default home page if it's now out of range after page removal
         int storedDefault = mDefaultPage >= 0 ? mDefaultPage
                 : PreferenceCacheExtensionsKt.firstCached(mPreferenceManager2.getDefaultHomePage());
-        if (getChildCount() > 0 && storedDefault >= getChildCount()) {
-            setDefaultPage(DEFAULT_PAGE);
-        }
+        // Reza: never reset the stored home page here. On a fresh install this runs while only one page exists,
+        // which used to wipe "home = calendar page"; getDefaultPage() already falls back when a page is missing.
         persistCurrentScreenOrderSync();
     }
 
