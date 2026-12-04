@@ -275,9 +275,27 @@ class CrtEffect(private val view: View) {
         // After a flip, hold the new week still until the finger is lifted and put down again.
         private var hold = Int.MIN_VALUE
 
+        private var downX = 0f
+        private var downY = 0f
+        private var downAt = 0L
+
         override fun onTouch(v: View, ev: android.view.MotionEvent): Boolean {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && v is ViewGroup &&
+                Math.hypot((ev.x - downX).toDouble(), (ev.y - downY).toDouble()) < 24 &&
+                ev.eventTime - downAt < 500
+            ) {
+                // A widget list item delivers only one tap target, so the event boxes are opened from here.
+                val tag = pillAt(v, ev.x, ev.y)
+                if (tag != null && openEvent(v, tag)) {
+                    down = false
+                    return true
+                }
+            }
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                    downAt = ev.eventTime
                     down = true
                     push = 0
                     hit = 0
@@ -290,6 +308,51 @@ class CrtEffect(private val view: View) {
                 }
             }
             return false
+        }
+
+        /** The "ev:id:begin:end" description of the event box under (x, y) in the list, if any. */
+        private fun pillAt(list: ViewGroup, x: Float, y: Float): String? {
+            for (i in 0 until list.childCount) {
+                val item = list.getChildAt(i)
+                if (y < item.top || y >= item.bottom) continue
+                return find(item, x - item.left, y - item.top)
+            }
+            return null
+        }
+
+        private fun find(v: View, x: Float, y: Float): String? {
+            if (v.visibility != View.VISIBLE) return null
+            val d = v.contentDescription?.toString()
+            if (d != null && d.startsWith("ev:") && x >= 0 && y >= 0 && x < v.width && y < v.height) return d
+            if (v is ViewGroup) {
+                for (i in v.childCount - 1 downTo 0) {
+                    val c = v.getChildAt(i)
+                    find(c, x - c.left, y - c.top)?.let { return it }
+                }
+            }
+            return null
+        }
+
+        private fun openEvent(v: View, tag: String): Boolean {
+            val p = tag.split(":")
+            if (p.size < 4) return false
+            val id = p[1].toLongOrNull() ?: return false
+            val uri = android.content.ContentUris.withAppendedId(android.provider.CalendarContract.Events.CONTENT_URI, id)
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, p[2].toLongOrNull() ?: 0L)
+                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, p[3].toLongOrNull() ?: 0L)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            return try {
+                v.context.startActivity(android.content.Intent(intent).setPackage("com.google.android.calendar"))
+                true
+            } catch (e: Exception) {
+                try {
+                    v.context.startActivity(intent)
+                    true
+                } catch (e2: Exception) {
+                    false
+                }
+            }
         }
 
         fun jumped(pos: Int) {
