@@ -55,13 +55,14 @@ class CrtEffect(private val view: View) {
     private val loc = IntArray(2)
     private val snapped = java.util.WeakHashMap<View, Boolean>()
 
-    // The calendar widget asks to jump to a week (TODAY button, unlock): place that week exactly at the top.
+    // The calendar widget asks to jump to a week (TODAY button, unlock): place it exactly, scrolled `offset` px into the week.
     private val jump = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
             val pos = intent.getIntExtra("pos", -1)
+            val offset = intent.getIntExtra("offset", 0)
             if (pos < 0) return
             val list = findCalendar()?.let { findList(it) } ?: return
-            list.post { (list as? android.widget.ListView)?.setSelectionFromTop(pos, 0) ?: list.setSelection(pos) }
+            list.post { (list as? android.widget.ListView)?.setSelectionFromTop(pos, -offset) ?: list.setSelection(pos) }
         }
     }
 
