@@ -156,7 +156,7 @@ class LawnchairLauncher : QuickstepLauncher() {
     private var hasBackGesture = false
 
     val gestureController by unsafeLazy { GestureController(this) }
-    private val crt by unsafeLazy { app.lawnchair.crt.CrtEffect(window.decorView) }
+    private val crt by unsafeLazy { app.lawnchair.crt.CrtEffect(window!!.decorView) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         layoutInflater.factory2 = LawnchairLayoutFactory(this)
