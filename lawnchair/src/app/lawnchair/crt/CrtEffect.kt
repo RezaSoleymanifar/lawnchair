@@ -566,7 +566,7 @@ class CrtEffect(private val view: View) {
                 float vig = 1.0 - 0.35 * r2;
                 float bezel = smoothstep(0.0, 40.0, edge);
                 float k = scan * vig * (1.0 + 0.35 * b) * (1.0 - flick) * bezel;
-                half3 green = half3(1.0, 0.69, 0.12)  // amber phosphor (Reza) * (ink * k + 0.18 * b * col.a);
+                half3 green = half3(1.0, 0.69, 0.12) * (ink * k + 0.18 * b * col.a);  // amber phosphor (Reza)
                 float a = max(col.a, 1.0 - bezel);
                 // static noise during a channel switch
                 float n = hash(floor(p.x / 3.0) * 13.1 + floor(p.y / 3.0) * 71.7 + floor(t * 60.0));
