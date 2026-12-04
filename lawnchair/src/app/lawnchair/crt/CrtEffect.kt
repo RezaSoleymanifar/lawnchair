@@ -169,6 +169,21 @@ class CrtEffect(private val view: View) {
         if (enabled) applyEffect(wave, flick, tear, glitch, t)
     }
 
+    /**
+     * Touches land where the picture shows them: the curve draws the content at q(p) under the finger at p, so move the
+     * touch to q(p) too. Without this, taps near the edges (the filter chips, TODAY) hit the wrong spot.
+     */
+    fun mapTouch(ev: android.view.MotionEvent) {
+        if (!enabled || !running) return
+        val w = view.width.toFloat()
+        val h = view.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val cx = ev.x / w - 0.5f
+        val cy = ev.y / h - 0.5f
+        val k = 1f + 0.12f * (cx * cx + cy * cy)
+        ev.offsetLocation((cx * k + 0.5f) * w - ev.x, (cy * k + 0.5f) * h - ev.y)
+    }
+
     private fun findCalendar(): View? {
         val cached = calendar?.get()
         val found = if (cached != null && cached.isAttachedToWindow) cached else find(view)

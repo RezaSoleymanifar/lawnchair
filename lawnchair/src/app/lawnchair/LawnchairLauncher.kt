@@ -467,6 +467,12 @@ class LawnchairLauncher : QuickstepLauncher() {
         return ActivityOptionsWrapper(options, callback)
     }
 
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        // Reza: the CRT curve moves the picture, so move touches the same way (taps land on what is shown).
+        crt.mapTouch(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onResume() {
         super.onResume()
         crt.start()
