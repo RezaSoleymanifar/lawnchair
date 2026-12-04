@@ -400,7 +400,7 @@ class PreferenceManager2 @Inject constructor(
 
     val defaultHomePage = preference(
         key = intPreferencesKey(name = "default_home_page"),
-        defaultValue = Workspace.DEFAULT_PAGE,
+        defaultValue = 1, // Reza: home is the calendar page; mail is to its left
     )
 
     val alwaysUseDefaultHomePage = preference(
