@@ -290,6 +290,10 @@ class CrtEffect(private val view: View) {
                     down = false
                     return true
                 }
+                if (tag == null && newEventAt(v, ev.x, ev.y)) {
+                    down = false
+                    return true
+                }
             }
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
@@ -331,6 +335,64 @@ class CrtEffect(private val view: View) {
                 }
             }
             return null
+        }
+
+        /** Empty spot in the week grid: open a new event at that day and time (half-hour steps), one hour long. */
+        private fun newEventAt(list: ViewGroup, x: Float, y: Float): Boolean {
+            for (i in 0 until list.childCount) {
+                val item = list.getChildAt(i)
+                if (y < item.top || y >= item.bottom) continue
+                val grid = findGrid(item) ?: return false
+                val p = grid.contentDescription.toString().split(":")
+                if (p.size < 7) return false
+                val mon = p[1].toLongOrNull() ?: return false
+                val gutter = p[2].toFloat()
+                val top = p[3].toFloat()
+                val hourH = p[4].toFloat()
+                val colW = p[5].toFloat()
+                val h0 = p[6].toFloat()
+                val gx = x - item.left - grid.left
+                val gy = y - item.top - grid.top
+                if (gx < gutter || gy < top) return false
+                val day = ((gx - gutter) / colW).toInt().coerceIn(0, 6)
+                val hours = h0 + Math.floor(((gy - top) / hourH) * 2.0).toFloat() / 2f
+                val cal = java.util.Calendar.getInstance()
+                cal.timeInMillis = mon + 3_600_000L
+                cal.add(java.util.Calendar.DAY_OF_MONTH, day)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, hours.toInt())
+                cal.set(java.util.Calendar.MINUTE, if (hours % 1f >= 0.5f) 30 else 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                val begin = cal.timeInMillis
+                val intent = android.content.Intent(android.content.Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, begin + 3_600_000L)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                return start(list, intent)
+            }
+            return false
+        }
+
+        private fun findGrid(v: View): View? {
+            if (v.contentDescription?.startsWith("grid:") == true) return v
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    findGrid(v.getChildAt(i))?.let { return it }
+                }
+            }
+            return null
+        }
+
+        private fun start(v: View, intent: android.content.Intent): Boolean = try {
+            v.context.startActivity(android.content.Intent(intent).setPackage("com.google.android.calendar"))
+            true
+        } catch (e: Exception) {
+            try {
+                v.context.startActivity(intent)
+                true
+            } catch (e2: Exception) {
+                false
+            }
         }
 
         private fun openEvent(v: View, tag: String): Boolean {
