@@ -272,12 +272,16 @@ class CrtEffect(private val view: View) {
         private var armed = 0
         private var hit = 0
 
+        // After a flip, hold the new week still until the finger is lifted and put down again.
+        private var hold = Int.MIN_VALUE
+
         override fun onTouch(v: View, ev: android.view.MotionEvent): Boolean {
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     down = true
                     push = 0
                     hit = 0
+                    hold = Int.MIN_VALUE
                 }
 
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
@@ -289,6 +293,7 @@ class CrtEffect(private val view: View) {
         }
 
         fun jumped(pos: Int) {
+            hold = Int.MIN_VALUE
             cur = pos
             push = 0
             armed = 0
@@ -301,6 +306,12 @@ class CrtEffect(private val view: View) {
             if (busy || lv.childCount == 0) return
             val lvl = lv as? android.widget.ListView ?: return
             val h = lv.height
+            if (hold != Int.MIN_VALUE) {
+                busy = true
+                lvl.setSelectionFromTop(cur, hold)
+                busy = false
+                return
+            }
             if (cur < 0) cur = first
             val curView = lv.getChildAt(cur - first)
             if (first > cur) {
@@ -326,7 +337,8 @@ class CrtEffect(private val view: View) {
             if (down && armed == dir && push > h / 25) {
                 // second swipe against the same wall: flip to the neighbouring week
                 cur = if (below) cur + 1 else (cur - 1).coerceAtLeast(0)
-                lv.setSelectionFromTop(cur, if (below) 0 else h - itemH)
+                hold = if (below) 0 else h - itemH
+                lv.setSelectionFromTop(cur, hold)
                 down = false
                 armed = 0
                 hit = 0
