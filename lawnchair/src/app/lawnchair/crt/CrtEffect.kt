@@ -5,6 +5,9 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewGroup
+import android.widget.AbsListView
+import java.lang.ref.WeakReference
 import androidx.annotation.RequiresApi
 import kotlin.random.Random
 
@@ -16,6 +19,10 @@ import kotlin.random.Random
  * Anomalies are rare and very fast: one at a time, every 3 to 10 s at random, each a fraction of a second. The type is random and
  * weighted by severity: flicker most often, then a fast scanline wave, then row tearing, and a whole-screen shake least often.
  * Between them nothing animates. Runs only while the launcher is in front (start in onResume, stop in onPause).
+ *
+ * The calendar widget (com.reza.matrix.HomeWidget) is the one exception to pixelation and blur: its small text stays crisp.
+ * Its week list also snaps: scroll freely inside a week, and a scroll that stops across a week boundary flips to the next
+ * (or previous) week.
  */
 class CrtEffect(private val view: View) {
     // A shader that fails to compile turns the effect off instead of crashing the home screen.
@@ -38,6 +45,21 @@ class CrtEffect(private val view: View) {
     private var start = 0L
     private var end = 0L
     private var t0 = 0L
+    private var lastWave = -1f
+    private var lastFlick = 0f
+    private var lastTear = 0f
+    private var lastGlitch = 0f
+    private var lastT = 0f
+    private var calendar: WeakReference<View>? = null
+    private val crisp = FloatArray(4) { -1f }
+    private val loc = IntArray(2)
+    private val snapped = java.util.WeakHashMap<View, Boolean>()
+
+    // Follow the calendar while pages slide, so the crisp area moves with it.
+    private val preDraw = android.view.ViewTreeObserver.OnPreDrawListener {
+        if (running && updateCrisp()) apply(lastWave, lastFlick, lastTear, lastGlitch, lastT)
+        true
+    }
 
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
@@ -99,19 +121,118 @@ class CrtEffect(private val view: View) {
         t0 = now
         kind = NONE
         next = now + 3000 + Random.nextLong(7000)
-        view.post { if (running) apply(-1f, 0f, 0f, 0f, 0f) }
+        view.viewTreeObserver.addOnPreDrawListener(preDraw)
+        view.post {
+            if (running) {
+                updateCrisp()
+                apply(-1f, 0f, 0f, 0f, 0f)
+            }
+        }
         animating = true
         choreographer.postFrameCallback(frame)
     }
 
     fun stop() {
+        view.viewTreeObserver.removeOnPreDrawListener(preDraw)
         running = false
         animating = false
         choreographer.removeFrameCallback(frame)
     }
 
     private fun apply(wave: Float, flick: Float, tear: Float, glitch: Float, t: Float) {
+        lastWave = wave
+        lastFlick = flick
+        lastTear = tear
+        lastGlitch = glitch
+        lastT = t
         if (enabled) applyEffect(wave, flick, tear, glitch, t)
+    }
+
+    private fun findCalendar(): View? {
+        calendar?.get()?.let { if (it.isAttachedToWindow) return it }
+        val found = find(view)
+        calendar = found?.let { WeakReference(it) }
+        found?.let { attachSnap(it) }
+        return found
+    }
+
+    private fun find(v: View): View? {
+        if (v is android.appwidget.AppWidgetHostView && v.appWidgetInfo?.provider?.className == CALENDAR) return v
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                find(v.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /** Recomputes the calendar's on-screen rectangle; true when it changed. */
+    private fun updateCrisp(): Boolean {
+        val cal = findCalendar()
+        val l: Float
+        val t: Float
+        val r: Float
+        val b: Float
+        if (cal == null || !cal.isShown) {
+            l = -1f
+            t = -1f
+            r = -1f
+            b = -1f
+        } else {
+            cal.getLocationInWindow(loc)
+            l = loc[0].toFloat()
+            t = loc[1].toFloat()
+            r = l + cal.width
+            b = t + cal.height
+        }
+        if (crisp[0] == l && crisp[1] == t && crisp[2] == r && crisp[3] == b) return false
+        crisp[0] = l
+        crisp[1] = t
+        crisp[2] = r
+        crisp[3] = b
+        return true
+    }
+
+    private fun attachSnap(host: View) {
+        val list = findList(host) ?: return
+        if (snapped.containsKey(list)) return
+        snapped[list] = true
+        list.setOnScrollListener(WeekSnap())
+    }
+
+    private fun findList(v: View): AbsListView? {
+        if (v is AbsListView) return v
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                findList(v.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /** Free scrolling inside a week; when a scroll stops with a week boundary on screen, finish the flip. */
+    private class WeekSnap : AbsListView.OnScrollListener {
+        private var lastPos = Long.MIN_VALUE
+        private var dir = 0
+
+        override fun onScroll(lv: AbsListView, first: Int, visible: Int, total: Int) {
+            val c = lv.getChildAt(0) ?: return
+            val pos = first.toLong() * c.height - c.top
+            if (lastPos != Long.MIN_VALUE && pos != lastPos) dir = if (pos > lastPos) 1 else -1
+            lastPos = pos
+        }
+
+        override fun onScrollStateChanged(lv: AbsListView, state: Int) {
+            if (state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE || lv.childCount < 2) return
+            val a = lv.getChildAt(0)
+            if (a.bottom <= 0 || a.bottom >= lv.height) return
+            val first = lv.firstVisiblePosition
+            if (dir >= 0) {
+                lv.smoothScrollToPositionFromTop(first + 1, 0, 300)
+            } else {
+                lv.smoothScrollToPositionFromTop(first, lv.height - a.height, 300)
+            }
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -129,6 +250,7 @@ class CrtEffect(private val view: View) {
         s.setFloatUniform("flick", flick)
         s.setFloatUniform("glitch", glitch)
         s.setFloatUniform("t", t)
+        s.setFloatUniform("crisp", crisp[0], crisp[1], crisp[2], crisp[3])
         view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "content"))
     }
 
@@ -138,6 +260,7 @@ class CrtEffect(private val view: View) {
         private const val WAVE = 2
         private const val TEAR = 3
         private const val SHAKE = 4
+        private const val CALENDAR = "com.reza.matrix.HomeWidget"
 
         private const val AGSL = """
             uniform shader content;
@@ -147,6 +270,7 @@ class CrtEffect(private val view: View) {
             uniform float flick;
             uniform float glitch;
             uniform float t;
+            uniform float4 crisp;
 
             float hash(float n) { return fract(sin(n) * 43758.5453); }
 
@@ -169,12 +293,15 @@ class CrtEffect(private val view: View) {
                 q.x += max(b, tear) * (hash(row + floor(t * 60.0)) - 0.5) * 18.0;
                 q.x += glitch * sin(p.y * 0.035 + t * 47.0) * 9.0;
                 q.y += glitch * (hash(floor(t * 20.0)) - 0.5) * 6.0;
-                float px = 2.0;
+                // the calendar stays crisp: no pixels, no blur
+                float sharp = (q.x > crisp.x && q.x < crisp.z && q.y > crisp.y && q.y < crisp.w) ? 1.0 : 0.0;
+                float px = 2.0 - sharp;
                 q = (floor(q / px) + 0.5) * px;
                 half4 col = content.eval(q);
                 // slight horizontal phosphor blur, like a real tube
-                half4 sl = content.eval(q - float2(1.6, 0.0));
-                half4 sr = content.eval(q + float2(1.6, 0.0));
+                float bl = 1.6 * (1.0 - sharp);
+                half4 sl = content.eval(q - float2(bl, 0.0));
+                half4 sr = content.eval(q + float2(bl, 0.0));
                 half3 w = half3(0.30, 0.59, 0.11);
                 float lum = (0.6 * dot(col.rgb, w) + 0.2 * dot(sl.rgb, w) + 0.2 * dot(sr.rgb, w)) / max(col.a, 0.001);
                 // two-tone phosphor: dark parts go black, light parts go bright green, a soft edge keeps text smooth
