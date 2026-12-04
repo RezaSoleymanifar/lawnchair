@@ -172,8 +172,8 @@ class PreferenceManager @Inject constructor(
     val searchResultSettingsEntry = BoolPref("pref_searchResultSettingsEntry", false, recreate)
     val searchResulRecentSuggestion = BoolPref("pref_searchResultRecentSuggestion", false, recreate)
 
-    val themedIcons = BoolPref("themed_icons", false, reloadIcons)
-    val drawerThemedIcons = BoolPref("drawer_themed_icons", false, reloadIcons)
+    val themedIcons = BoolPref("themed_icons", true, reloadIcons)
+    val drawerThemedIcons = BoolPref("drawer_themed_icons", true, reloadIcons)
 
     val hotseatQsbCornerRadius = FloatPref("pref_hotseatQsbCornerRadius", 1F, recreate)
     val hotseatQsbAlpha = IntPref("pref_searchHotseatTranparency", 100, recreate)
