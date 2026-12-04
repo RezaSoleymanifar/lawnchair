@@ -256,8 +256,9 @@ class CrtEffect(private val view: View) {
     }
 
     /**
-     * Each week is a walled room: scroll freely inside it, and the list stops at the week's top and bottom edges. Keep
-     * pushing past an edge with the finger down (about a fifth of the list's height) and it flips to the next or previous week.
+     * Each week is a walled room: scroll freely inside it, and the list stops dead at the week's top and bottom edges.
+     * A swipe that hits a wall just stops there. Swiping against that same wall once more flips to the next (or
+     * previous) week.
      */
     private class WeekSnap :
         AbsListView.OnScrollListener,
@@ -267,14 +268,22 @@ class CrtEffect(private val view: View) {
         private var push = 0
         private var busy = false
 
+        // The wall the last swipe ended against: 1 = bottom, -1 = top, 0 = none.
+        private var armed = 0
+        private var hit = 0
+
         override fun onTouch(v: View, ev: android.view.MotionEvent): Boolean {
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     down = true
                     push = 0
+                    hit = 0
                 }
 
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> down = false
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    down = false
+                    armed = hit
+                }
             }
             return false
         }
@@ -282,6 +291,8 @@ class CrtEffect(private val view: View) {
         fun jumped(pos: Int) {
             cur = pos
             push = 0
+            armed = 0
+            hit = 0
         }
 
         override fun onScrollStateChanged(lv: AbsListView, state: Int) = Unit
@@ -291,29 +302,34 @@ class CrtEffect(private val view: View) {
             val lvl = lv as? android.widget.ListView ?: return
             val h = lv.height
             if (cur < 0) cur = first
-            val wall = (h * 0.2f).toInt()
             val curView = lv.getChildAt(cur - first)
             if (first > cur) {
-                // ran past the bottom of the week
-                clampOrFlip(lvl, h, below = true, over = h - (lv.getChildAt(0)?.bottom ?: h), wall = wall)
+                clampOrFlip(lvl, h, below = true, over = h)
             } else if (first < cur) {
-                // ran past the top of the week
-                val top = lv.getChildAt(cur - first)?.top ?: 0
-                clampOrFlip(lvl, h, below = false, over = top, wall = wall)
+                clampOrFlip(lvl, h, below = false, over = lv.getChildAt(cur - first)?.top ?: h)
             } else if (curView != null && curView.bottom < h) {
-                clampOrFlip(lvl, h, below = true, over = h - curView.bottom, wall = wall)
+                clampOrFlip(lvl, h, below = true, over = h - curView.bottom)
+            } else if (down && curView != null && curView.top < 0 && curView.bottom > h) {
+                // moved away from the walls: forget an earlier hit
+                if (curView.top < -h / 10 && curView.bottom > h + h / 10) armed = 0
             }
         }
 
-        private fun clampOrFlip(lv: android.widget.ListView, h: Int, below: Boolean, over: Int, wall: Int) {
+        private fun clampOrFlip(lv: android.widget.ListView, h: Int, below: Boolean, over: Int) {
             val itemH = lv.getChildAt(0)?.height ?: return
+            val dir = if (below) 1 else -1
             busy = true
-            if (down) push += over.coerceAtLeast(0)
-            if (down && push > wall) {
-                // flip to the neighbouring week
+            if (down) {
+                push += over.coerceAtLeast(0)
+                hit = dir
+            }
+            if (down && armed == dir && push > h / 25) {
+                // second swipe against the same wall: flip to the neighbouring week
                 cur = if (below) cur + 1 else (cur - 1).coerceAtLeast(0)
                 lv.setSelectionFromTop(cur, if (below) 0 else h - itemH)
                 down = false
+                armed = 0
+                hit = 0
                 push = 0
             } else {
                 // stop at the wall
@@ -321,25 +337,6 @@ class CrtEffect(private val view: View) {
             }
             busy = false
         }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun makeShader(): RuntimeShader = RuntimeShader(AGSL)
-
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun applyEffect(wave: Float, flick: Float, tear: Float, glitch: Float, t: Float) {
-        val w = view.width.toFloat()
-        val h = view.height.toFloat()
-        if (w <= 0f || h <= 0f) return
-        val s = shader as RuntimeShader
-        s.setFloatUniform("size", w, h)
-        s.setFloatUniform("wave", wave)
-        s.setFloatUniform("tear", tear)
-        s.setFloatUniform("flick", flick)
-        s.setFloatUniform("glitch", glitch)
-        s.setFloatUniform("t", t)
-        s.setFloatUniform("crisp", crisp[0], crisp[1], crisp[2], crisp[3])
-        view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "content"))
     }
 
     companion object {
