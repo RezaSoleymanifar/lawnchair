@@ -7,8 +7,8 @@ import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
-import java.lang.ref.WeakReference
 import androidx.annotation.RequiresApi
+import java.lang.ref.WeakReference
 import kotlin.random.Random
 
 /**
