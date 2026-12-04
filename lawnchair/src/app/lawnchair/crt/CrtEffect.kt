@@ -54,6 +54,7 @@ class CrtEffect(private val view: View) {
     private val crisp = FloatArray(4) { -1f }
     private val loc = IntArray(2)
     private val snapped = java.util.WeakHashMap<View, Boolean>()
+    private val snaps = java.util.WeakHashMap<View, WeekSnap>()
 
     // The calendar widget asks to jump to a week (TODAY button, unlock): place it exactly, scrolled `offset` px into the week.
     private val jump = object : android.content.BroadcastReceiver() {
@@ -62,7 +63,10 @@ class CrtEffect(private val view: View) {
             val offset = intent.getIntExtra("offset", 0)
             if (pos < 0) return
             val list = findCalendar()?.let { findList(it) } ?: return
-            list.post { (list as? android.widget.ListView)?.setSelectionFromTop(pos, -offset) ?: list.setSelection(pos) }
+            list.post {
+                snaps[list]?.jumped(pos)
+                (list as? android.widget.ListView)?.setSelectionFromTop(pos, -offset) ?: list.setSelection(pos)
+            }
         }
     }
 
@@ -234,8 +238,11 @@ class CrtEffect(private val view: View) {
         val list = findList(host) ?: return
         if (snapped.containsKey(list)) return
         snapped[list] = true
-        android.util.Log.i("CrtEffect", "week snap attached")
-        list.setOnScrollListener(WeekSnap())
+        android.util.Log.i("CrtEffect", "week walls attached")
+        val snap = WeekSnap()
+        snaps[list] = snap
+        list.setOnScrollListener(snap)
+        list.setOnTouchListener(snap)
     }
 
     private fun findList(v: View): AbsListView? {
@@ -248,48 +255,69 @@ class CrtEffect(private val view: View) {
         return null
     }
 
-    /** Free scrolling inside a week; when a scroll stops with a week boundary on screen, finish the flip. */
-    private class WeekSnap : AbsListView.OnScrollListener {
-        private var lastPos = Long.MIN_VALUE
-        private var dir = 0
+    /**
+     * Each week is a walled room: scroll freely inside it, and the list stops at the week's top and bottom edges. Keep
+     * pushing past an edge with the finger down (about a fifth of the list's height) and it flips to the next or previous week.
+     */
+    private class WeekSnap : AbsListView.OnScrollListener, View.OnTouchListener {
+        private var cur = -1
+        private var down = false
+        private var push = 0
+        private var busy = false
+
+        override fun onTouch(v: View, ev: android.view.MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    down = true
+                    push = 0
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> down = false
+            }
+            return false
+        }
+
+        fun jumped(pos: Int) {
+            cur = pos
+            push = 0
+        }
+
+        override fun onScrollStateChanged(lv: AbsListView, state: Int) = Unit
 
         override fun onScroll(lv: AbsListView, first: Int, visible: Int, total: Int) {
-            val c = lv.getChildAt(0) ?: return
-            val pos = first.toLong() * c.height - c.top
-            if (lastPos != Long.MIN_VALUE && pos != lastPos) dir = if (pos > lastPos) 1 else -1
-            lastPos = pos
-        }
-
-        override fun onScrollStateChanged(lv: AbsListView, state: Int) {
-            if (state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE || lv.childCount < 2) return
-            val a = lv.getChildAt(0)
-            if (a.bottom <= 0 || a.bottom >= lv.height) return
-            val first = lv.firstVisiblePosition
-            if (dir >= 0) {
-                lv.smoothScrollToPositionFromTop(first + 1, 0, 300)
-            } else {
-                lv.smoothScrollToPositionFromTop(first, lv.height - a.height, 300)
+            if (busy || lv.childCount == 0) return
+            val lvl = lv as? android.widget.ListView ?: return
+            val h = lv.height
+            if (cur < 0) cur = first
+            val wall = (h * 0.2f).toInt()
+            val curView = lv.getChildAt(cur - first)
+            if (first > cur) {
+                // ran past the bottom of the week
+                clampOrFlip(lvl, h, below = true, over = h - (lv.getChildAt(0)?.bottom ?: h), wall = wall)
+            } else if (first < cur) {
+                // ran past the top of the week
+                val top = lv.getChildAt(cur - first)?.top ?: 0
+                clampOrFlip(lvl, h, below = false, over = top, wall = wall)
+            } else if (curView != null && curView.bottom < h) {
+                clampOrFlip(lvl, h, below = true, over = h - curView.bottom, wall = wall)
             }
         }
-    }
 
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun makeShader(): RuntimeShader = RuntimeShader(AGSL)
-
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun applyEffect(wave: Float, flick: Float, tear: Float, glitch: Float, t: Float) {
-        val w = view.width.toFloat()
-        val h = view.height.toFloat()
-        if (w <= 0f || h <= 0f) return
-        val s = shader as RuntimeShader
-        s.setFloatUniform("size", w, h)
-        s.setFloatUniform("wave", wave)
-        s.setFloatUniform("tear", tear)
-        s.setFloatUniform("flick", flick)
-        s.setFloatUniform("glitch", glitch)
-        s.setFloatUniform("t", t)
-        s.setFloatUniform("crisp", crisp[0], crisp[1], crisp[2], crisp[3])
-        view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "content"))
+        private fun clampOrFlip(lv: android.widget.ListView, h: Int, below: Boolean, over: Int, wall: Int) {
+            val itemH = lv.getChildAt(0)?.height ?: return
+            busy = true
+            if (down) push += over.coerceAtLeast(0)
+            if (down && push > wall) {
+                // flip to the neighbouring week
+                cur = if (below) cur + 1 else (cur - 1).coerceAtLeast(0)
+                lv.setSelectionFromTop(cur, if (below) 0 else h - itemH)
+                down = false
+                push = 0
+            } else {
+                // stop at the wall
+                lv.setSelectionFromTop(cur, if (below) h - itemH else 0)
+            }
+            busy = false
+        }
     }
 
     companion object {
