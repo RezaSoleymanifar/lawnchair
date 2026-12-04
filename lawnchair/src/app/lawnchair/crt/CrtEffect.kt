@@ -149,9 +149,10 @@ class CrtEffect(private val view: View) {
     }
 
     private fun findCalendar(): View? {
-        calendar?.get()?.let { if (it.isAttachedToWindow) return it }
-        val found = find(view)
+        val cached = calendar?.get()
+        val found = if (cached != null && cached.isAttachedToWindow) cached else find(view)
         calendar = found?.let { WeakReference(it) }
+        // The widget re-inflates its list on every update, so check the snap listener each time.
         found?.let { attachSnap(it) }
         return found
     }
@@ -197,6 +198,7 @@ class CrtEffect(private val view: View) {
         val list = findList(host) ?: return
         if (snapped.containsKey(list)) return
         snapped[list] = true
+        android.util.Log.i("CrtEffect", "week snap attached")
         list.setOnScrollListener(WeekSnap())
     }
 
