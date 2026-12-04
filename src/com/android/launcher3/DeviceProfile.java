@@ -905,11 +905,10 @@ public class DeviceProfile {
                 hotseatIconSizePx, iconTextHeight, isLabelInDock, pxFromDp(48, mMetrics));
         hotseatQsbSpace = mHotseatQsbSpaceBase;
         hotseatQsbSpace += isQsbEnable && isLabelInDock ? (iconTextHeight / 2) : 0;
-        // Reza: squeeze the dock: icons sit right on the search bar, and the dock sits right under the widgets.
-        hotseatQsbSpace = pxFromDp(2, mMetrics);
+        // Reza: a slightly more compact dock: 80% of the stock gaps.
+        hotseatQsbSpace = Math.round(hotseatQsbSpace * 0.8f);
 
-        // the dock cell is taller than the icon; keep exactly that so icons never overlap the search bar
-        int space = Math.max(0, hotseatCellHeightPx - hotseatIconSizePx);
+        int space = Math.round((Math.abs(hotseatCellHeightPx / 2) - 16) * 0.8f);
 
         hotseatBarBottomSpacePx *= PreferenceCacheExtensionsKt
             .firstCached(preferenceManager2.getHotseatBottomFactor());

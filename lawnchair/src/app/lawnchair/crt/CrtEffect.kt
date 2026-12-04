@@ -334,19 +334,8 @@ class CrtEffect(private val view: View) {
                 push += over.coerceAtLeast(0)
                 hit = dir
             }
-            if (down && armed == dir && push > h / 25) {
-                // second swipe against the same wall: flip to the neighbouring week
-                cur = if (below) cur + 1 else (cur - 1).coerceAtLeast(0)
-                hold = if (below) 0 else h - itemH
-                lv.setSelectionFromTop(cur, hold)
-                down = false
-                armed = 0
-                hit = 0
-                push = 0
-            } else {
-                // stop at the wall
-                lv.setSelectionFromTop(cur, if (below) h - itemH else 0)
-            }
+            // stop at the wall; weeks change only with the widget's arrow buttons (Reza)
+            lv.setSelectionFromTop(cur, if (below) h - itemH else 0)
             busy = false
         }
     }
