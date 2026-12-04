@@ -55,6 +55,26 @@ class CrtEffect(private val view: View) {
     private val loc = IntArray(2)
     private val snapped = java.util.WeakHashMap<View, Boolean>()
 
+    // The calendar widget asks to jump to a week (TODAY button, unlock): place that week exactly at the top.
+    private val jump = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            val pos = intent.getIntExtra("pos", -1)
+            if (pos < 0) return
+            val list = findCalendar()?.let { findList(it) } ?: return
+            list.post { (list as? android.widget.ListView)?.setSelectionFromTop(pos, 0) ?: list.setSelection(pos) }
+        }
+    }
+
+    init {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            view.context.registerReceiver(
+                jump,
+                android.content.IntentFilter("com.reza.matrix.CAL_JUMP"),
+                android.content.Context.RECEIVER_EXPORTED,
+            )
+        }
+    }
+
     // Follow the calendar while pages slide, so the crisp area moves with it.
     private val preDraw = android.view.ViewTreeObserver.OnPreDrawListener {
         if (running && updateCrisp()) apply(lastWave, lastFlick, lastTear, lastGlitch, lastT)
