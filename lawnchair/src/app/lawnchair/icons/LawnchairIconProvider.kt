@@ -241,9 +241,7 @@ class LawnchairIconProvider @Inject constructor(
     }
 
     override fun getThemeDataForPackage(packageName: String?): ThemeData? {
-        if (prefs.forceIconMonochrome.get()) {
-            return null
-        }
+        // Reza: hand-drawn one-color icons (Lawnicons) win even with forced monochrome; forced only fills the gaps.
         return themeMap[packageName]
     }
 

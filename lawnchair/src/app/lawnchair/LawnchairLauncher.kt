@@ -168,6 +168,8 @@ class LawnchairLauncher : QuickstepLauncher() {
             defaultOverlay.setEnableFeed(enable)
         }.launchIn(scope = lifecycleScope)
         launcher.stateManager.addStateListener(clearSearchStateListener)
+        // Reza: whenever the screen turns off, go back to the home page (calendar), so unlocking always starts there.
+        registerReceiver(screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF))
 
         if (prefs.autoLaunchRoot.get()) {
             lifecycleScope.launch {
@@ -501,8 +503,15 @@ class LawnchairLauncher : QuickstepLauncher() {
         crt.stop()
     }
 
+    private val screenOff = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            workspace?.post { workspace?.moveToDefaultScreen() }
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        unregisterReceiver(screenOff)
         // Only actually closes if required, safe to call if not enabled
         SmartspacerClient.close()
     }
