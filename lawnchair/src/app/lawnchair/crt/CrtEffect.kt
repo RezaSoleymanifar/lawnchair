@@ -45,6 +45,7 @@ class CrtEffect(private val view: View) {
     private var start = 0L
     private var end = 0L
     private var t0 = 0L
+    private var chan = 0f
     private var lastWave = -1f
     private var lastFlick = 0f
     private var lastTear = 0f
@@ -70,8 +71,25 @@ class CrtEffect(private val view: View) {
         }
     }
 
+    // Mail filter or calendar week changed: an old-TV channel switch (picture rolls, static, then settles).
+    private val channel = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            if (!running) return
+            val now = System.nanoTime() / 1_000_000
+            kind = CHANNEL
+            start = now
+            end = now + 450
+            resume()
+        }
+    }
+
     init {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            view.context.registerReceiver(
+                channel,
+                android.content.IntentFilter("com.reza.matrix.CHANNEL"),
+                android.content.Context.RECEIVER_EXPORTED,
+            )
             view.context.registerReceiver(
                 jump,
                 android.content.IntentFilter("com.reza.matrix.CAL_JUMP"),
@@ -104,6 +122,7 @@ class CrtEffect(private val view: View) {
             val wave = if (kind == WAVE) f else -1f
             val tear = if (kind == TEAR) 1f else 0f
             val glitch = if (kind == SHAKE) 1f else 0f
+            chan = if (kind == CHANNEL) (1f - f).coerceIn(0f, 1f) else 0f
             apply(wave, flick, tear, glitch, (now - t0) / 1000f)
             if (kind != NONE) {
                 choreographer.postFrameCallback(this)
@@ -481,6 +500,7 @@ class CrtEffect(private val view: View) {
         s.setFloatUniform("glitch", glitch)
         s.setFloatUniform("t", t)
         s.setFloatUniform("crisp", crisp[0], crisp[1], crisp[2], crisp[3])
+        s.setFloatUniform("chan", chan)
         view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "content"))
     }
 
@@ -490,6 +510,7 @@ class CrtEffect(private val view: View) {
         private const val WAVE = 2
         private const val TEAR = 3
         private const val SHAKE = 4
+        private const val CHANNEL = 5
         private const val CALENDAR = "com.reza.matrix.HomeWidget"
 
         private const val AGSL = """
@@ -501,6 +522,7 @@ class CrtEffect(private val view: View) {
             uniform float glitch;
             uniform float t;
             uniform float4 crisp;
+            uniform float chan;
 
             float hash(float n) { return fract(sin(n) * 43758.5453); }
 
@@ -523,6 +545,10 @@ class CrtEffect(private val view: View) {
                 q.x += max(b, tear) * (hash(row + floor(t * 60.0)) - 0.5) * 18.0;
                 q.x += glitch * sin(p.y * 0.035 + t * 47.0) * 9.0;
                 q.y += glitch * (hash(floor(t * 20.0)) - 0.5) * 6.0;
+                // channel switch: the picture rolls up, rows tear, then it settles
+                q.y += chan * chan * size.y * 0.35;
+                q.x += chan * (hash(floor(p.y / 3.0) + floor(t * 90.0)) - 0.5) * 60.0;
+                if (q.y > size.y) q.y -= size.y;
                 // the calendar stays crisp: no pixels, no blur
                 float sharp = (q.x > crisp.x && q.x < crisp.z && q.y > crisp.y && q.y < crisp.w) ? 1.0 : 0.0;
                 float px = 3.0 - 2.0 * sharp;
@@ -542,7 +568,10 @@ class CrtEffect(private val view: View) {
                 float k = scan * vig * (1.0 + 0.35 * b) * (1.0 - flick) * bezel;
                 half3 green = half3(1.0, 0.69, 0.12)  // amber phosphor (Reza) * (ink * k + 0.18 * b * col.a);
                 float a = max(col.a, 1.0 - bezel);
-                return half4(green * col.a, a);
+                // static noise during a channel switch
+                float n = hash(floor(p.x / 3.0) * 13.1 + floor(p.y / 3.0) * 71.7 + floor(t * 60.0));
+                green = mix(green, half3(1.0, 0.69, 0.12) * n * 0.8, chan * 0.7);
+                return half4(green * max(col.a, chan * 0.7), max(a, chan * 0.7));
             }
         """
     }
