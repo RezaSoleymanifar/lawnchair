@@ -16,7 +16,7 @@ import kotlin.random.Random
  *
  * Always on, and free once drawn: two-tone green phosphor (dark to black, light to green) with a slight horizontal phosphor blur,
  * pixelated, a visible barrel curve with dark bezel corners, scanlines and a vignette.
- * Anomalies are rare and very fast: one at a time, every 3 to 10 s at random, each a fraction of a second. The type is random and
+ * Anomalies are rare and very fast: one at a time, every 15 to 45 s at random (no flicker), each a fraction of a second. The type is random and
  * weighted by severity: flicker most often, then a fast scanline wave, then row tearing, and a whole-screen shake least often.
  * Between them nothing animates. Runs only while the launcher is in front (start in onResume, stop in onPause).
  *
@@ -93,7 +93,7 @@ class CrtEffect(private val view: View) {
             if (kind == NONE && now >= next) begin(now)
             if (kind != NONE && now >= end) {
                 kind = NONE
-                next = now + 3000 + Random.nextLong(7000)
+                next = now + 15000 + Random.nextLong(30000)
             }
             val f = if (kind == NONE) 0f else (now - start).toFloat() / (end - start).coerceAtLeast(1)
             val flick = if (kind == FLICKER) {
@@ -116,10 +116,10 @@ class CrtEffect(private val view: View) {
 
     private fun begin(now: Long) {
         val roll = Random.nextFloat()
+        // no flicker (Reza): waves most often, tearing sometimes, the shake rarely
         kind = when {
-            roll < 0.45f -> FLICKER
-            roll < 0.80f -> WAVE
-            roll < 0.92f -> TEAR
+            roll < 0.65f -> WAVE
+            roll < 0.88f -> TEAR
             else -> SHAKE
         }
         val ms = when (kind) {
@@ -145,7 +145,7 @@ class CrtEffect(private val view: View) {
         val now = System.nanoTime() / 1_000_000
         t0 = now
         kind = NONE
-        next = now + 3000 + Random.nextLong(7000)
+        next = now + 15000 + Random.nextLong(30000)
         view.viewTreeObserver.addOnPreDrawListener(preDraw)
         view.post {
             if (running) {
@@ -525,11 +525,11 @@ class CrtEffect(private val view: View) {
                 q.y += glitch * (hash(floor(t * 20.0)) - 0.5) * 6.0;
                 // the calendar stays crisp: no pixels, no blur
                 float sharp = (q.x > crisp.x && q.x < crisp.z && q.y > crisp.y && q.y < crisp.w) ? 1.0 : 0.0;
-                float px = 2.0 - sharp;
+                float px = 3.0 - 2.0 * sharp;
                 q = (floor(q / px) + 0.5) * px;
                 half4 col = content.eval(q);
                 // slight horizontal phosphor blur, like a real tube
-                float bl = 1.6 * (1.0 - sharp);
+                float bl = 2.2 * (1.0 - sharp);
                 half4 sl = content.eval(q - float2(bl, 0.0));
                 half4 sr = content.eval(q + float2(bl, 0.0));
                 half3 w = half3(0.30, 0.59, 0.11);
@@ -540,7 +540,7 @@ class CrtEffect(private val view: View) {
                 float vig = 1.0 - 0.35 * r2;
                 float bezel = smoothstep(0.0, 40.0, edge);
                 float k = scan * vig * (1.0 + 0.35 * b) * (1.0 - flick) * bezel;
-                half3 green = half3(0.22, 1.0, 0.45) * (ink * k + 0.18 * b * col.a);
+                half3 green = half3(1.0, 0.69, 0.12)  // amber phosphor (Reza) * (ink * k + 0.18 * b * col.a);
                 float a = max(col.a, 1.0 - bezel);
                 return half4(green * col.a, a);
             }
