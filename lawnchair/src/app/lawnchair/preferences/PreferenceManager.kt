@@ -212,7 +212,7 @@ class PreferenceManager @Inject constructor(
         context.getApkVersionComparison().first[0],
     )
 
-    val forceIconMonochrome = BoolPref("pref_forceIconMonochrome", false)
+    val forceIconMonochrome = BoolPref("pref_forceIconMonochrome", true) // Reza: every icon white, even apps without a monochrome icon
 
     override fun close() {
         TODO("Not yet implemented")
