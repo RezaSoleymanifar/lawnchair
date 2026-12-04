@@ -46,6 +46,7 @@ class CrtEffect(private val view: View) {
     private var end = 0L
     private var t0 = 0L
     private var chan = 0f
+    private val chanRect = FloatArray(4)
     private var lastWave = -1f
     private var lastFlick = 0f
     private var lastTear = 0f
@@ -75,6 +76,13 @@ class CrtEffect(private val view: View) {
     private val channel = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
             if (!running) return
+            val widget = if (intent.getStringExtra("w") == "mail") MAIL else CALENDAR
+            val list = findWidget(view, widget)?.let { findList(it) } ?: return
+            list.getLocationInWindow(loc)
+            chanRect[0] = loc[0].toFloat()
+            chanRect[1] = loc[1].toFloat()
+            chanRect[2] = chanRect[0] + list.width
+            chanRect[3] = chanRect[1] + list.height
             val now = System.nanoTime() / 1_000_000
             kind = CHANNEL
             start = now
@@ -216,11 +224,13 @@ class CrtEffect(private val view: View) {
         return found
     }
 
-    private fun find(v: View): View? {
-        if (v is android.appwidget.AppWidgetHostView && v.appWidgetInfo?.provider?.className == CALENDAR) return v
+    private fun find(v: View): View? = findWidget(v, CALENDAR)
+
+    private fun findWidget(v: View, provider: String): View? {
+        if (v is android.appwidget.AppWidgetHostView && v.appWidgetInfo?.provider?.className == provider) return v
         if (v is ViewGroup) {
             for (i in 0 until v.childCount) {
-                find(v.getChildAt(i))?.let { return it }
+                findWidget(v.getChildAt(i), provider)?.let { return it }
             }
         }
         return null
@@ -361,7 +371,9 @@ class CrtEffect(private val view: View) {
             for (i in 0 until list.childCount) {
                 val item = list.getChildAt(i)
                 if (y < item.top || y >= item.bottom) continue
-                val grid = findGrid(item) ?: return false
+                val grid = findGrid(item)
+                android.util.Log.i("CrtEffect", "empty tap y=$y item=$i grid=${grid?.contentDescription}")
+                if (grid == null) return false
                 val p = grid.contentDescription.toString().split(":")
                 if (p.size < 7) return false
                 val mon = p[1].toLongOrNull() ?: return false
@@ -501,6 +513,7 @@ class CrtEffect(private val view: View) {
         s.setFloatUniform("t", t)
         s.setFloatUniform("crisp", crisp[0], crisp[1], crisp[2], crisp[3])
         s.setFloatUniform("chan", chan)
+        s.setFloatUniform("chanRect", chanRect[0], chanRect[1], chanRect[2], chanRect[3])
         view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "content"))
     }
 
@@ -512,6 +525,7 @@ class CrtEffect(private val view: View) {
         private const val SHAKE = 4
         private const val CHANNEL = 5
         private const val CALENDAR = "com.reza.matrix.HomeWidget"
+        private const val MAIL = "com.reza.matrix.MailWidget"
 
         private const val AGSL = """
             uniform shader content;
@@ -523,6 +537,7 @@ class CrtEffect(private val view: View) {
             uniform float t;
             uniform float4 crisp;
             uniform float chan;
+            uniform float4 chanRect;
 
             float hash(float n) { return fract(sin(n) * 43758.5453); }
 
@@ -545,17 +560,17 @@ class CrtEffect(private val view: View) {
                 q.x += max(b, tear) * (hash(row + floor(t * 60.0)) - 0.5) * 18.0;
                 q.x += glitch * sin(p.y * 0.035 + t * 47.0) * 9.0;
                 q.y += glitch * (hash(floor(t * 20.0)) - 0.5) * 6.0;
-                // channel switch: the picture rolls up, rows tear, then it settles
-                q.y += chan * chan * size.y * 0.35;
-                q.x += chan * (hash(floor(p.y / 3.0) + floor(t * 90.0)) - 0.5) * 60.0;
-                if (q.y > size.y) q.y -= size.y;
+                // channel switch, in place and only over the widget's content: rows tear, the picture jitters, static
+                float ch = (p.x > chanRect.x && p.x < chanRect.z && p.y > chanRect.y && p.y < chanRect.w) ? chan : 0.0;
+                q.x += ch * (hash(floor(p.y / 3.0) + floor(t * 90.0)) - 0.5) * 60.0;
+                q.y += ch * (hash(floor(t * 45.0)) - 0.5) * 14.0;
                 // the calendar stays crisp: no pixels, no blur
                 float sharp = (q.x > crisp.x && q.x < crisp.z && q.y > crisp.y && q.y < crisp.w) ? 1.0 : 0.0;
-                float px = 3.0 - 2.0 * sharp;
+                float px = 2.0 - sharp;
                 q = (floor(q / px) + 0.5) * px;
                 half4 col = content.eval(q);
                 // slight horizontal phosphor blur, like a real tube
-                float bl = 2.2 * (1.0 - sharp);
+                float bl = 1.6 * (1.0 - sharp);
                 half4 sl = content.eval(q - float2(bl, 0.0));
                 half4 sr = content.eval(q + float2(bl, 0.0));
                 half3 w = half3(0.30, 0.59, 0.11);
@@ -570,8 +585,8 @@ class CrtEffect(private val view: View) {
                 float a = max(col.a, 1.0 - bezel);
                 // static noise during a channel switch
                 float n = hash(floor(p.x / 3.0) * 13.1 + floor(p.y / 3.0) * 71.7 + floor(t * 60.0));
-                green = mix(green, half3(1.0, 0.69, 0.12) * n * 0.8, chan * 0.7);
-                return half4(green * max(col.a, chan * 0.7), max(a, chan * 0.7));
+                green = mix(green, half3(1.0, 0.69, 0.12) * n * 0.8, ch * 0.7);
+                return half4(green * max(col.a, ch * 0.7), max(a, ch * 0.7));
             }
         """
     }
