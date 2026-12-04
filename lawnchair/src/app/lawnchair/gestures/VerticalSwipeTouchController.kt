@@ -74,9 +74,14 @@ class VerticalSwipeTouchController(
             downX = ev.x
             downY = ev.y
             maxPointerCount = 1
-        } else if (downOnPagedDock && !noIntercept &&
-            HorizontalSwipeFilter.isHorizontalSwipe(ev.x - downX, ev.y - downY, touchSlop / 2f)
+        } else if (!noIntercept && !detector.isDraggingOrSettling &&
+            HorizontalSwipeFilter.isHorizontalSwipe(
+                ev.x - downX,
+                ev.y - downY,
+                if (downOnPagedDock) touchSlop / 2f else touchSlop / 3f,
+            )
         ) {
+            // Reza: a sideways swipe anywhere belongs to the page swipe, never to search.
             noIntercept = true
         }
         if (noIntercept) {
@@ -126,7 +131,13 @@ class VerticalSwipeTouchController(
     override fun onDrag(displacement: PointF, motionEvent: MotionEvent): Boolean {
         if (triggered) return true
         val velocity = computeVelocity(displacement.y - currentDisplacement, motionEvent.eventTime)
-        if (velocity.absoluteValue > TRIGGER_VELOCITY) {
+        // Reza: only a clearly vertical swipe may fire; a diagonal page swipe never opens search.
+        val clearlyVertical = !HorizontalSwipeFilter.isHorizontalSwipe(
+            motionEvent.x - downX,
+            motionEvent.y - downY,
+            0f,
+        )
+        if (clearlyVertical && velocity.absoluteValue > TRIGGER_VELOCITY) {
             triggered = true
             val effectivePointerCount = if (maxPointerCount >= 2) 2 else pointerCount
             if (velocity < 0) {

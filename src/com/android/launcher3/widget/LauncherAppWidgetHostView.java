@@ -31,6 +31,7 @@ import android.util.SparseBooleanArray;
 import android.util.SparseIntArray;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.AdapterView;
@@ -77,6 +78,10 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
     protected final ActivityContext mActivityContext;
 
     private boolean mIsScrollable;
+    // Reza: a finger that moves is a swipe, not a press-and-hold.
+    private final int mTouchSlop;
+    private float mDownX;
+    private float mDownY;
     private boolean mIsAttachedToWindow;
     private boolean mIsAutoAdvanceRegistered;
     private Runnable mAutoAdvanceRunnable;
@@ -93,6 +98,7 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
         super(context);
         mActivityContext = ActivityContext.lookupContext(context);
         mLongPressHelper = new CheckLongPressHelper(this, this);
+        mTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setAccessibilityDelegate(mActivityContext.getAccessibilityDelegate());
         setBackgroundResource(R.drawable.widget_internal_focus_bg);
         if (Flags.enableFocusOutline()) {
@@ -255,13 +261,13 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
             }
             dragLayer.setTouchCompleteListener(this);
         }
-        mLongPressHelper.onTouchEvent(ev);
+        trackLongPress(ev);
         return mLongPressHelper.hasPerformedLongPress();
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
-        mLongPressHelper.onTouchEvent(ev);
+        trackLongPress(ev);
         // We want to keep receiving though events to be able to cancel long press on ACTION_UP
         return true;
     }
@@ -281,6 +287,33 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
         // state is updated. So isAttachedToWindow() will return true until next frame.
         mIsAttachedToWindow = false;
         checkIfAutoAdvance();
+    }
+
+    /**
+     * Reza: feeds the long-press helper, but cancels the hold as soon as the finger moves past
+     * touch slop. The stock helper only cancels when the finger leaves the widget, so scrolling
+     * inside a widget for a moment opened widget editing.
+     */
+    private void trackLongPress(MotionEvent ev) {
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            mDownX = ev.getX();
+            mDownY = ev.getY();
+        }
+        mLongPressHelper.onTouchEvent(ev);
+        if (ev.getActionMasked() == MotionEvent.ACTION_MOVE
+                && !mLongPressHelper.hasPerformedLongPress()
+                && Math.hypot(ev.getX() - mDownX, ev.getY() - mDownY) > mTouchSlop) {
+            mLongPressHelper.cancelLongPress();
+        }
+    }
+
+    @Override
+    public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
+        // Reza: a scrolling list inside the widget took the touch, so this is a swipe, not a hold.
+        if (disallowIntercept && !mLongPressHelper.hasPerformedLongPress()) {
+            mLongPressHelper.cancelLongPress();
+        }
+        super.requestDisallowInterceptTouchEvent(disallowIntercept);
     }
 
     @Override
