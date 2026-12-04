@@ -320,9 +320,7 @@ class PreferenceManager2 @Inject constructor(
 
     val hotseatQsbProvider = preference(
         key = stringPreferencesKey(name = "dock_search_bar_provider"),
-        defaultValue = getRemoteDefault("dock_search_bar_provider")?.let {
-            QsbSearchProvider.fromId(it)
-        } ?: QsbSearchProvider.resolveDefault(context),
+        defaultValue = QsbSearchProvider.fromId("app_search"), // Reza: dock bar searches the phone and the web
         parse = { QsbSearchProvider.fromId(it) },
         save = { it.id },
     )
