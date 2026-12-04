@@ -259,7 +259,9 @@ class CrtEffect(private val view: View) {
      * Each week is a walled room: scroll freely inside it, and the list stops at the week's top and bottom edges. Keep
      * pushing past an edge with the finger down (about a fifth of the list's height) and it flips to the next or previous week.
      */
-    private class WeekSnap : AbsListView.OnScrollListener, View.OnTouchListener {
+    private class WeekSnap :
+        AbsListView.OnScrollListener,
+        View.OnTouchListener {
         private var cur = -1
         private var down = false
         private var push = 0
@@ -271,6 +273,7 @@ class CrtEffect(private val view: View) {
                     down = true
                     push = 0
                 }
+
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> down = false
             }
             return false
@@ -318,6 +321,25 @@ class CrtEffect(private val view: View) {
             }
             busy = false
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun makeShader(): RuntimeShader = RuntimeShader(AGSL)
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun applyEffect(wave: Float, flick: Float, tear: Float, glitch: Float, t: Float) {
+        val w = view.width.toFloat()
+        val h = view.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val s = shader as RuntimeShader
+        s.setFloatUniform("size", w, h)
+        s.setFloatUniform("wave", wave)
+        s.setFloatUniform("tear", tear)
+        s.setFloatUniform("flick", flick)
+        s.setFloatUniform("glitch", glitch)
+        s.setFloatUniform("t", t)
+        s.setFloatUniform("crisp", crisp[0], crisp[1], crisp[2], crisp[3])
+        view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "content"))
     }
 
     companion object {
