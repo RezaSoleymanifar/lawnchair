@@ -156,6 +156,7 @@ class LawnchairLauncher : QuickstepLauncher() {
     private var hasBackGesture = false
 
     val gestureController by unsafeLazy { GestureController(this) }
+    private val crt by unsafeLazy { app.lawnchair.crt.CrtEffect(window.decorView) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         layoutInflater.factory2 = LawnchairLayoutFactory(this)
@@ -471,6 +472,7 @@ class LawnchairLauncher : QuickstepLauncher() {
 
     override fun onResume() {
         super.onResume()
+        crt.start()
         restartIfPending()
         refreshPredictionContainersFromModel()
 
@@ -497,6 +499,11 @@ class LawnchairLauncher : QuickstepLauncher() {
     override fun onStateSetEnd(state: LauncherState) {
         super.onStateSetEnd(state)
         refreshPredictionContainersFromModel()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        crt.stop()
     }
 
     override fun onDestroy() {
