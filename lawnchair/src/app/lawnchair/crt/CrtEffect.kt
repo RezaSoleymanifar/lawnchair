@@ -65,6 +65,7 @@ class CrtEffect(private val view: View) {
             val offset = intent.getIntExtra("offset", 0)
             if (pos < 0) return
             val list = findCalendar()?.let { findList(it) } ?: return
+            if (intent.getBooleanExtra("fx", false)) channelOver(list)
             list.post {
                 snaps[list]?.jumped(pos)
                 (list as? android.widget.ListView)?.setSelectionFromTop(pos, -offset) ?: list.setSelection(pos)
@@ -78,6 +79,14 @@ class CrtEffect(private val view: View) {
             if (!running) return
             val widget = if (intent.getStringExtra("w") == "mail") MAIL else CALENDAR
             val list = findWidget(view, widget)?.let { findList(it) } ?: return
+            channelOver(list)
+        }
+    }
+
+    /** Old-TV channel switch over this list only. */
+    private fun channelOver(list: View) {
+        run {
+            if (!running) return
             list.getLocationInWindow(loc)
             chanRect[0] = loc[0].toFloat()
             chanRect[1] = loc[1].toFloat()
@@ -470,6 +479,18 @@ class CrtEffect(private val view: View) {
             }
             if (cur < 0) cur = first
             val curView = lv.getChildAt(cur - first)
+            if (curView != null && curView.bottom < h && curView.top < 0) {
+                busy = true
+                lv.scrollListBy(curView.bottom - h)
+                busy = false
+                return
+            }
+            if (curView != null && curView.top > 0 && curView.bottom > h) {
+                busy = true
+                lv.scrollListBy(curView.top)
+                busy = false
+                return
+            }
             if (first > cur) {
                 clampOrFlip(lvl, h, below = true, over = h)
             } else if (first < cur) {
