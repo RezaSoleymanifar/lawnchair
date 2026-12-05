@@ -23,6 +23,12 @@ import kotlin.random.Random
  * The calendar widget (com.reza.matrix.HomeWidget) is the one exception to pixelation and blur: its small text stays crisp.
  * Its week list also snaps: scroll freely inside a week, and a scroll that stops across a week boundary flips to the next
  * (or previous) week.
+ *
+ * Every look setting is live (Reza 2026-12-05): no rebuild to change it. Settings are kept in the "reza_crt" preferences and
+ * changed by a broadcast only the shell may send (it needs WRITE_SECURE_SETTINGS), e.g.
+ *   am broadcast -a app.lawnchair.CRT_SET --es color 5CCCB8 --es pixel 2
+ * Keys: on (true/false), color (hex RRGGBB), pixel (px), blur (px), curve, scan, vignette, glitch_min and glitch_max
+ * (seconds between glitches; glitch_max 0 turns glitches off), reset (true: back to defaults). Box tool: bin/phone-theme.
  */
 class CrtEffect(private val view: View) {
     // A shader that fails to compile turns the effect off instead of crashing the home screen.
@@ -57,6 +63,64 @@ class CrtEffect(private val view: View) {
     private val loc = IntArray(2)
     private val snapped = java.util.WeakHashMap<View, Boolean>()
     private val snaps = java.util.WeakHashMap<View, WeekSnap>()
+    private val prefs = view.context.getSharedPreferences("reza_crt", android.content.Context.MODE_PRIVATE)
+    private var on = true
+    private val color = FloatArray(3)
+    private var pixel = 2f
+    private var blur = 1.6f
+    private var curve = 0.12f
+    private var scanAmt = 0.07f
+    private var vignette = 0.35f
+    private var glitchMin = 15_000L
+    private var glitchMax = 45_000L
+
+    private fun load() {
+        on = prefs.getBoolean("on", true)
+        val c = prefs.getString("color", DEFAULT_COLOR)?.trim()?.removePrefix("#")?.toLongOrNull(16) ?: DEFAULT_COLOR.toLong(16)
+        color[0] = ((c shr 16) and 0xFF) / 255f
+        color[1] = ((c shr 8) and 0xFF) / 255f
+        color[2] = (c and 0xFF) / 255f
+        pixel = prefs.getFloat("pixel", 2f).coerceIn(1f, 12f)
+        blur = prefs.getFloat("blur", 1.6f).coerceIn(0f, 12f)
+        curve = prefs.getFloat("curve", 0.12f).coerceIn(0f, 0.5f)
+        scanAmt = prefs.getFloat("scan", 0.07f).coerceIn(0f, 0.5f)
+        vignette = prefs.getFloat("vignette", 0.35f).coerceIn(0f, 1f)
+        glitchMin = (prefs.getFloat("glitch_min", 15f) * 1000).toLong().coerceAtLeast(1000)
+        glitchMax = (prefs.getFloat("glitch_max", 45f) * 1000).toLong().coerceAtLeast(0)
+    }
+
+    private fun nextGlitch(now: Long): Long = if (glitchMax <= 0L) {
+        Long.MAX_VALUE
+    } else {
+        now + glitchMin + Random.nextLong((glitchMax - glitchMin).coerceAtLeast(1L))
+    }
+
+    // Live settings from the shell (bin/phone-theme): store, reload, redraw.
+    private val set = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            val e = prefs.edit()
+            if (intent.getStringExtra("reset") == "true") e.clear()
+            intent.getStringExtra("on")?.let { e.putBoolean("on", it.toBoolean()) }
+            intent.getStringExtra("color")?.let { v ->
+                val hex = v.trim().removePrefix("#")
+                if (hex.length == 6 && hex.toLongOrNull(16) != null) e.putString("color", hex.uppercase())
+            }
+            for (k in listOf("pixel", "blur", "curve", "scan", "vignette", "glitch_min", "glitch_max")) {
+                intent.getStringExtra(k)?.toFloatOrNull()?.let { e.putFloat(k, it) }
+            }
+            e.apply()
+            load()
+            android.util.Log.i("CrtEffect", "settings: ${prefs.all}")
+            if (!on) {
+                view.setRenderEffect(null)
+            } else if (running) {
+                val now = System.nanoTime() / 1_000_000
+                if (kind == NONE) next = nextGlitch(now)
+                apply(lastWave, lastFlick, lastTear, lastGlitch, lastT)
+                resume()
+            }
+        }
+    }
 
     // The calendar widget asks to jump to a week (TODAY button, unlock): place it exactly, scrolled `offset` px into the week.
     private val jump = object : android.content.BroadcastReceiver() {
@@ -101,6 +165,7 @@ class CrtEffect(private val view: View) {
     }
 
     init {
+        load()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             view.context.registerReceiver(
                 channel,
@@ -110,6 +175,13 @@ class CrtEffect(private val view: View) {
             view.context.registerReceiver(
                 jump,
                 android.content.IntentFilter("com.reza.matrix.CAL_JUMP"),
+                android.content.Context.RECEIVER_EXPORTED,
+            )
+            view.context.registerReceiver(
+                set,
+                android.content.IntentFilter("app.lawnchair.CRT_SET"),
+                android.Manifest.permission.WRITE_SECURE_SETTINGS,
+                null,
                 android.content.Context.RECEIVER_EXPORTED,
             )
         }
@@ -128,7 +200,7 @@ class CrtEffect(private val view: View) {
             if (kind == NONE && now >= next) begin(now)
             if (kind != NONE && now >= end) {
                 kind = NONE
-                next = now + 15000 + Random.nextLong(30000)
+                next = nextGlitch(now)
             }
             val f = if (kind == NONE) 0f else (now - start).toFloat() / (end - start).coerceAtLeast(1)
             val flick = if (kind == FLICKER) {
@@ -145,7 +217,7 @@ class CrtEffect(private val view: View) {
                 choreographer.postFrameCallback(this)
             } else {
                 animating = false
-                view.postDelayed({ resume() }, (next - now).coerceAtLeast(16))
+                if (next != Long.MAX_VALUE) view.postDelayed({ resume() }, (next - now).coerceAtLeast(16))
             }
         }
     }
@@ -181,7 +253,7 @@ class CrtEffect(private val view: View) {
         val now = System.nanoTime() / 1_000_000
         t0 = now
         kind = NONE
-        next = now + 15000 + Random.nextLong(30000)
+        next = nextGlitch(now)
         view.viewTreeObserver.addOnPreDrawListener(preDraw)
         view.post {
             if (running) {
@@ -206,7 +278,7 @@ class CrtEffect(private val view: View) {
         lastTear = tear
         lastGlitch = glitch
         lastT = t
-        if (enabled) applyEffect(wave, flick, tear, glitch, t)
+        if (enabled && on) applyEffect(wave, flick, tear, glitch, t)
     }
 
     /**
@@ -214,13 +286,13 @@ class CrtEffect(private val view: View) {
      * touch to q(p) too. Without this, taps near the edges (the filter chips, TODAY) hit the wrong spot.
      */
     fun mapTouch(ev: android.view.MotionEvent) {
-        if (!enabled || !running) return
+        if (!enabled || !running || !on) return
         val w = view.width.toFloat()
         val h = view.height.toFloat()
         if (w <= 0f || h <= 0f) return
         val cx = ev.x / w - 0.5f
         val cy = ev.y / h - 0.5f
-        val k = 1f + 0.12f * (cx * cx + cy * cy)
+        val k = 1f + curve * (cx * cx + cy * cy)
         ev.offsetLocation((cx * k + 0.5f) * w - ev.x, (cy * k + 0.5f) * h - ev.y)
     }
 
@@ -535,6 +607,12 @@ class CrtEffect(private val view: View) {
         s.setFloatUniform("crisp", crisp[0], crisp[1], crisp[2], crisp[3])
         s.setFloatUniform("chan", chan)
         s.setFloatUniform("chanRect", chanRect[0], chanRect[1], chanRect[2], chanRect[3])
+        s.setFloatUniform("tint", color[0], color[1], color[2])
+        s.setFloatUniform("pixel", pixel)
+        s.setFloatUniform("blur", blur)
+        s.setFloatUniform("curve", curve)
+        s.setFloatUniform("scanAmt", scanAmt)
+        s.setFloatUniform("vignette", vignette)
         view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "content"))
     }
 
@@ -547,6 +625,7 @@ class CrtEffect(private val view: View) {
         private const val CHANNEL = 5
         private const val CALENDAR = "com.reza.matrix.HomeWidget"
         private const val MAIL = "com.reza.matrix.MailWidget"
+        private const val DEFAULT_COLOR = "5CCCB8"
 
         private const val AGSL = """
             uniform shader content;
@@ -559,6 +638,12 @@ class CrtEffect(private val view: View) {
             uniform float4 crisp;
             uniform float chan;
             uniform float4 chanRect;
+            uniform float3 tint;
+            uniform float pixel;
+            uniform float blur;
+            uniform float curve;
+            uniform float scanAmt;
+            uniform float vignette;
 
             float hash(float n) { return fract(sin(n) * 43758.5453); }
 
@@ -571,7 +656,7 @@ class CrtEffect(private val view: View) {
             half4 main(float2 p) {
                 float2 c = p / size - 0.5;
                 float r2 = dot(c, c);
-                float2 q = (c * (1.0 + 0.12 * r2) + 0.5) * size;
+                float2 q = (c * (1.0 + curve * r2) + 0.5) * size;
                 float2 e = min(q, size - q);
                 float edge = min(e.x, e.y);
                 if (edge < 0.0) return half4(0.0, 0.0, 0.0, 1.0);
@@ -587,26 +672,26 @@ class CrtEffect(private val view: View) {
                 q.y += ch * (hash(floor(t * 45.0)) - 0.5) * 14.0;
                 // the calendar stays crisp: no pixels, no blur
                 float sharp = (q.x > crisp.x && q.x < crisp.z && q.y > crisp.y && q.y < crisp.w) ? 1.0 : 0.0;
-                float px = 2.0 - sharp;
+                float px = mix(pixel, 1.0, sharp);
                 q = (floor(q / px) + 0.5) * px;
                 half4 col = content.eval(q);
                 // slight horizontal phosphor blur, like a real tube
-                float bl = 1.6 * (1.0 - sharp);
+                float bl = blur * (1.0 - sharp);
                 half4 sl = content.eval(q - float2(bl, 0.0));
                 half4 sr = content.eval(q + float2(bl, 0.0));
                 half3 w = half3(0.30, 0.59, 0.11);
                 float lum = (0.6 * dot(col.rgb, w) + 0.2 * dot(sl.rgb, w) + 0.2 * dot(sr.rgb, w)) / max(col.a, 0.001);
                 // two-tone phosphor: dark parts go black, light parts go bright green, a soft edge keeps text smooth
                 float ink = smoothstep(0.20, 0.56, lum);
-                float scan = 0.93 + 0.07 * sin(p.y * 3.14159 / 1.5);
-                float vig = 1.0 - 0.35 * r2;
+                float scan = 1.0 - scanAmt + scanAmt * sin(p.y * 3.14159 / 1.5);
+                float vig = 1.0 - vignette * r2;
                 float bezel = smoothstep(0.0, 40.0, edge);
                 float k = scan * vig * (1.0 + 0.35 * b) * (1.0 - flick) * bezel;
-                half3 green = half3(0.36, 0.80, 0.72) * (ink * k + 0.18 * b * col.a);  // soft teal phosphor, easy on the eyes (Reza 2026-12-05)
+                half3 green = half3(tint) * (ink * k + 0.18 * b * col.a);
                 float a = max(col.a, 1.0 - bezel);
                 // static noise during a channel switch
                 float n = hash(floor(p.x / 3.0) * 13.1 + floor(p.y / 3.0) * 71.7 + floor(t * 60.0));
-                green = mix(green, half3(0.36, 0.80, 0.72) * n * 0.8, ch * 0.7);
+                green = mix(green, half3(tint) * n * 0.8, ch * 0.7);
                 return half4(green * max(col.a, ch * 0.7), max(a, ch * 0.7));
             }
         """
