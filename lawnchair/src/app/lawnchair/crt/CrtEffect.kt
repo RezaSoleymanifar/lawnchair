@@ -602,11 +602,11 @@ class CrtEffect(private val view: View) {
                 float vig = 1.0 - 0.35 * r2;
                 float bezel = smoothstep(0.0, 40.0, edge);
                 float k = scan * vig * (1.0 + 0.35 * b) * (1.0 - flick) * bezel;
-                half3 green = half3(1.0, 0.69, 0.12) * (ink * k + 0.18 * b * col.a);  // amber phosphor (Reza)
+                half3 green = half3(0.36, 0.80, 0.72) * (ink * k + 0.18 * b * col.a);  // soft teal phosphor, easy on the eyes (Reza 2026-12-05)
                 float a = max(col.a, 1.0 - bezel);
                 // static noise during a channel switch
                 float n = hash(floor(p.x / 3.0) * 13.1 + floor(p.y / 3.0) * 71.7 + floor(t * 60.0));
-                green = mix(green, half3(1.0, 0.69, 0.12) * n * 0.8, ch * 0.7);
+                green = mix(green, half3(0.36, 0.80, 0.72) * n * 0.8, ch * 0.7);
                 return half4(green * max(col.a, ch * 0.7), max(a, ch * 0.7));
             }
         """
